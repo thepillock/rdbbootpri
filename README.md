@@ -96,3 +96,7 @@ only. vbcc's `+kick13` target needs the original 1.3 headers.
 - A partition must be marked bootable for its priority to matter.
 - On 1.3, the disk must be on a controller whose autoboot ROM reads the RDB
   (e.g. A2091/A590).
+
+## Licence
+
+MIT, see `LICENSE`.
