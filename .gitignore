@@ -1,0 +1,4 @@
+tests/host
+tests/*.bin
+RDBBootPri
+*.o
