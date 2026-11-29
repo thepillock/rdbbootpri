@@ -63,6 +63,9 @@ struct rdb_part {
     rdb_u32 highcyl;
     rdb_u32 dostype;
     rdb_u32 tablesize;        /* Environment[DE_TABLESIZE]       */
+    rdb_u32 ondisk;           /* first longword of the partition (e.g.
+                                 'DOS\3'), as actually formatted      */
+    int     ondisk_ok;        /* 1 if ondisk could be read          */
 };
 
 int  rdb_find(struct rdb_dev *d);

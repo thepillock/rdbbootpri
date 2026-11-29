@@ -26,3 +26,9 @@ part(3, 4, "DH0", 1, 0, 2, 999, 0x444f5303)
 part(4, 5, "DH1", 1, -1, 1000, 1999, 0x444f5307)
 part(5, 0xffffffff, "WORK", 0, 0, 2000, 9999, 0x50465303)
 open(sys.argv[1], 'wb').write(img)
+# Write each partition's first block (as FORMAT would) into a sparse image:
+# DH0 formatted DOS\1 (matches RDB), DH1 formatted DOS\3 but RDB says DOS\7
+# start = lowcyl * heads(16) * blockspertrack(63) blocks of 512 bytes
+with open(sys.argv[1], 'r+b') as f:
+    for lo, t in ((2, b'DOS\x01'), (1000, b'DOS\x03')):   # WORK left unformatted
+        f.seek(lo * 16 * 63 * 512); f.write(t + bytes(508))

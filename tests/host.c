@@ -10,7 +10,7 @@ int main(int argc,char**argv){
   if((e=rdb_find(&d))){printf("find: %s\n",rdb_errstr(e));return 1;}
   printf("RDB at %lu, blockbytes %lu\n",(unsigned long)d.rdbblock,(unsigned long)d.blockbytes);
   if((e=rdb_scan(&d,p,RDB_MAX_PARTS,&n))){printf("scan: %s\n",rdb_errstr(e));return 1;}
-  for(i=0;i<n;i++)printf("  %-5s blk %lu flags %lu pri %ld cyl %lu-%lu\n",p[i].name,(unsigned long)p[i].block,(unsigned long)p[i].flags,(long)p[i].bootpri,(unsigned long)p[i].lowcyl,(unsigned long)p[i].highcyl);
+  for(i=0;i<n;i++)printf("  %-5s blk %lu flags %lu pri %ld cyl %lu-%lu rdbtype %08lx ondisk %s%08lx\n",p[i].name,(unsigned long)p[i].block,(unsigned long)p[i].flags,(long)p[i].bootpri,(unsigned long)p[i].lowcyl,(unsigned long)p[i].highcyl,(unsigned long)p[i].dostype,p[i].ondisk_ok?"":"(unread) ",(unsigned long)p[i].ondisk);
   for(i=3;i+1<argc;i+=2){ int k; for(k=0;k<n;k++) if(!strcmp(p[k].name,argv[i])) break;
      e=rdb_set_bootpri(&d,p[k].block,atol(argv[i+1])); printf("set %s=%s: %s\n",argv[i],argv[i+1],rdb_errstr(e)); }
   return 0;}

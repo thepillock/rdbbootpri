@@ -26,6 +26,9 @@
 #define PB_NAME_BYTE   36
 #define PB_ENV         32
 #define DE_TABLESIZE   0
+#define DE_SIZEBLOCK   1
+#define DE_NUMHEADS    3
+#define DE_BLKSPERTRACK 5
 #define DE_LOWCYL      9
 #define DE_UPPERCYL    10
 #define DE_BOOTPRI     15
@@ -110,6 +113,33 @@ static int read_part(struct rdb_dev *d, rdb_u32 blk)
     return RDBE_OK;
 }
 
+/* Work out the partition's first sector from its DosEnvec (still in
+ * d->buf) and read the dostype the filesystem actually wrote there. */
+static void read_ondisk(struct rdb_dev *d, struct rdb_part *p)
+{
+    unsigned char *sec = d->buf + RDB_MAX_BLOCKBYTES;
+    rdb_u32 fsbytes = rdb_get32(d->buf, PB_ENV + DE_SIZEBLOCK) * 4;
+    rdb_u32 heads   = rdb_get32(d->buf, PB_ENV + DE_NUMHEADS);
+    rdb_u32 bpt     = rdb_get32(d->buf, PB_ENV + DE_BLKSPERTRACK);
+    rdb_u32 ss = d->sectorbytes, per, cylblocks, start;
+
+    p->ondisk = 0;
+    p->ondisk_ok = 0;
+    if (p->tablesize < DE_BLKSPERTRACK || fsbytes < ss || heads == 0 || bpt == 0)
+        return;
+    per = fsbytes / ss;                           /* sectors per fs block */
+    if (heads > 0xFFFFFFFFUL / bpt) return;
+    cylblocks = heads * bpt;
+    if (p->lowcyl && cylblocks > 0xFFFFFFFFUL / p->lowcyl) return;
+    start = p->lowcyl * cylblocks;
+    if (start && per > 0xFFFFFFFFUL / start) return;
+    start *= per;                                 /* in device sectors    */
+    if (d->read(d->ctx, start, ss, sec) == 0) {   /* beyond 4 GB -> error */
+        p->ondisk = rdb_get32(sec, 0);
+        p->ondisk_ok = 1;
+    }
+}
+
 int rdb_scan(struct rdb_dev *d, struct rdb_part *parts, int max, int *count)
 {
     rdb_u32 blk = d->partlist;
@@ -137,6 +167,7 @@ int rdb_scan(struct rdb_dev *d, struct rdb_part *parts, int max, int *count)
                          ? (rdb_s32)rdb_get32(d->buf, PB_ENV + DE_BOOTPRI) : 0;
             p->dostype   = p->tablesize >= DE_DOSTYPE
                          ? rdb_get32(d->buf, PB_ENV + DE_DOSTYPE) : 0;
+            read_ondisk(d, p);    /* uses the second half of d->buf only */
             n++;
         }
         blk = rdb_get32(d->buf, PB_NEXT);

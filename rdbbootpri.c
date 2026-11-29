@@ -70,7 +70,7 @@ struct geometry {
 
 #include "rdbcore.h"
 
-static const char version[] = "$VER: RDBBootPri 1.4 (28.11.2026)";
+static const char version[] = "$VER: RDBBootPri 1.5 (29.11.2026)";
 
 #define MAX_ITEMS 16
 
@@ -352,24 +352,33 @@ static void dostype_str(ULONG t, char *s)
 static void list_parts(const struct dosinfo *di, struct rdb_part *p, int n)
 {
     int i, best = -1;
-    char dt[12];
+    char dt[12], od[12];
 
     for (i = 0; i < n; i++)
         if ((p[i].flags & RDB_PBF_BOOTABLE) && (best < 0 || p[i].bootpri > p[best].bootpri))
             best = i;
 
     printf("\n%s unit %lu:\n", di->devname, (unsigned long)di->unit);
-    printf("  Name       Boot  Pri   Cylinders          DosType\n");
+    printf("  Name       Boot  Pri   Cylinders          RDB type  On disk\n");
     for (i = 0; i < n; i++) {
         dostype_str(p[i].dostype, dt);
-        printf("  %-10s %-4s %4ld   %7lu - %-7lu  %-8s%s\n",
+        if (p[i].ondisk_ok) dostype_str(p[i].ondisk, od);
+        else strcpy(od, "?");
+        printf("  %-10s %-4s %4ld   %7lu - %-7lu  %-8s  %-8s%s%s\n",
                p[i].name,
                (p[i].flags & RDB_PBF_BOOTABLE) ? "yes" : "no",
                (long)p[i].bootpri,
                (unsigned long)p[i].lowcyl, (unsigned long)p[i].highcyl,
-               dt,
-               i == best ? " <- boots first on this drive" : "");
+               dt, od,
+               (p[i].ondisk_ok && p[i].ondisk != p[i].dostype) ? " MISMATCH" : "",
+               i == best ? " <- boots first" : "");
     }
+    for (i = 0; i < n; i++)
+        if (p[i].ondisk_ok && p[i].ondisk != p[i].dostype) {
+            printf("  MISMATCH: the partition was formatted as a different type than the\n"
+                   "  RDB says. Changing the type in HDToolBox does not reformat it.\n");
+            break;
+        }
 }
 
 /* Process one item. Returns RETURN_OK / RETURN_ERROR / RETURN_FAIL,

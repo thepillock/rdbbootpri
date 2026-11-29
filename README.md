@@ -46,7 +46,7 @@ RDBBootPri <drive> [LIST]
 |---|---|
 | `DH1=2 DH0=0` | Set boot priorities (-128..127). Several at once, on one drive or several. Use device names (`DH0`) or volume names (`WB3.1`); a trailing colon is fine (`WB3.1:=2`). |
 | `WB1.3@34 WB3.0@39 WB3.1@40` | Pick by Kickstart: the partition with the highest exec version not above the running ROM's gets priority 1, the others 0. exec versions: 1.3 = 34, 2.04 = 37, 3.0 = 39, 3.1 = 40, 3.2 = 47. |
-| `LIST` | Show every partition on the named drive(s): name, bootable flag, priority, cylinders, DosType. |
+| `LIST` | Show every partition on the named drive(s): name, bootable flag, priority, cylinders, the DosType in the RDB and the type the partition was **actually formatted** as, flagging any `MISMATCH`. |
 | `TEST` | Dry run: show what would change, write nothing. |
 | `REBOOT` | Reboot afterwards, **only if something changed**, so it can't loop. |
 | `QUIET` | Only print errors. |
@@ -106,6 +106,9 @@ only. vbcc's `+kick13` target needs the original 1.3 headers.
 
 - Floppies boot at priority 5: keep hard disk partitions below that.
 - A partition must be marked bootable for its priority to matter.
+- Changing a partition's DosType in HDToolBox does not reformat it. A
+  partition formatted `DOS\3` under 3.x but relabelled `DOS\1` still says
+  `DOS\3` on disk, and 1.3 reports "Not a DOS disk". `LIST` shows this.
 - Under a 1.3 ROM, the partition that boots must use a filesystem 1.3 can
   read (`DOS\1` FFS, with FFS in the RDB), or it never gets as far as its
   startup-sequence. 1.3's FFS can't read `DOS\3` (international) or newer.
