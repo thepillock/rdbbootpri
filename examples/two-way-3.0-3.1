@@ -1,0 +1,20 @@
+; RDBBootPri example: switch between Workbench 3.0 and 3.1 by Kickstart ROM
+; Needs v1.3+ (volume names). Both ROMs run 3.x commands, so no extras needed.
+
+; ---- top of WB3.1:S/Startup-Sequence ----
+FailAt 21
+C:Version >NIL: exec.library 40
+IF WARN
+   ; exec older than V40 means a 3.0 ROM, so WB3.0 should boot
+   C:RDBBootPri WB3.0=1 WB3.1=0 QUIET REBOOT
+ENDIF
+FailAt 10
+
+; ---- top of WB3.0:S/Startup-Sequence ----
+FailAt 21
+C:Version >NIL: exec.library 40
+IF NOT WARN
+   ; exec V40 or later means a 3.1 ROM, so WB3.1 should boot
+   C:RDBBootPri WB3.1=1 WB3.0=0 QUIET REBOOT
+ENDIF
+FailAt 10

@@ -17,12 +17,23 @@ IF WARN
 ENDIF
 ```
 
+With three installs, including one for Kickstart 1.3, let RDBBootPri pick by
+ROM version instead. Put the same line at the top of every partition's
+startup-sequence (no `IF` or `Version` needed, so it works under a 1.3 ROM too):
+
+```
+C:RDBBootPri WB1.3@34 WB3.0@39 WB3.1@40 QUIET REBOOT
+```
+
 Runs on **Kickstart 1.3 and later**; one binary covers all versions.
 
 > **Status:** host-side tests of the RDB logic pass (see `tests/`), and the
 > Amiga code compiles against stand-in 1.3 and 3.x headers. It has **not yet
 > been run on real hardware or in an emulator**. Test on a copy of a hardfile
 > first and keep a backup of your RDB.
+
+More startup-sequence examples are in [`examples/`](examples): 3.0/3.1,
+1.3/3.1 and 1.3/3.0/3.1 switching.
 
 ## Usage
 
@@ -33,7 +44,8 @@ RDBBootPri <drive> [LIST]
 
 | Argument | Meaning |
 |---|---|
-| `DH1=2 DH0=0` | Set boot priorities (-128..127). Several at once, on one drive or several. `DH1:=2` also works. |
+| `DH1=2 DH0=0` | Set boot priorities (-128..127). Several at once, on one drive or several. Use device names (`DH0`) or volume names (`WB3.1`); a trailing colon is fine (`WB3.1:=2`). |
+| `WB1.3@34 WB3.0@39 WB3.1@40` | Pick by Kickstart: the partition with the highest exec version not above the running ROM's gets priority 1, the others 0. exec versions: 1.3 = 34, 2.04 = 37, 3.0 = 39, 3.1 = 40, 3.2 = 47. |
 | `LIST` | Show every partition on the named drive(s): name, bootable flag, priority, cylinders, DosType. |
 | `TEST` | Dry run: show what would change, write nothing. |
 | `REBOOT` | Reboot afterwards, **only if something changed**, so it can't loop. |
@@ -94,6 +106,9 @@ only. vbcc's `+kick13` target needs the original 1.3 headers.
 
 - Floppies boot at priority 5: keep hard disk partitions below that.
 - A partition must be marked bootable for its priority to matter.
+- Under a 1.3 ROM, the partition that boots must use a filesystem 1.3 can
+  read (`DOS\1` FFS, with FFS in the RDB), or it never gets as far as its
+  startup-sequence. 1.3's FFS can't read `DOS\3` (international) or newer.
 - On 1.3, the disk must be on a controller whose autoboot ROM reads the RDB
   (e.g. A2091/A590).
 

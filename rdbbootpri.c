@@ -5,6 +5,10 @@
  *         RDBBootPri <drive> LIST
  *
  *   DH1=2 DH0=0   set boot priority of DH1 to 2 and DH0 to 0 (-128..127)
+ *   WB1.3@34 WB3.0@39 WB3.1@40
+ *                 pick by Kickstart: the partition with the highest exec
+ *                 version not above the running ROM's gets 1, the others 0
+ *                 (device names like DH0 or volume names like WB3.1 both work)
  *   LIST          show all partitions on the drive(s) named
  *   TEST          dry run: show what would change, write nothing
  *   REBOOT        reboot afterwards, but ONLY if something was changed
@@ -66,7 +70,7 @@ struct geometry {
 
 #include "rdbcore.h"
 
-static const char version[] = "$VER: RDBBootPri 1.2 (28.11.2026)";
+static const char version[] = "$VER: RDBBootPri 1.4 (28.11.2026)";
 
 #define MAX_ITEMS 16
 
@@ -74,6 +78,7 @@ struct item {
     char name[32];       /* DOS device name without colon */
     LONG pri;
     int  set;            /* 1 = assignment, 0 = just named (for LIST) */
+    int  kick;           /* NAME@VER: boot this from exec VER upwards */
 };
 
 struct dosinfo {
@@ -83,6 +88,7 @@ struct dosinfo {
     ULONG lowcyl, highcyl;
     ULONG memtype;
     ULONG mask;
+    int   byvolume;      /* found via its volume name */
 };
 
 struct amigadev {
@@ -140,15 +146,37 @@ static int find_dosdev(const char *name, struct dosinfo *out)
     struct DeviceNode *dn;
     int ok = 0;
 
+    void *voltask = NULL;
+
     memset(out, 0, sizeof(*out));
     Forbid();
     rn = (struct RootNode *)((struct DosLibrary *)DOSBase)->dl_Root;
     di = (struct DosInfo *)BADDR(rn->rn_Info);
+
+    /* First try a device name (DH0). Volume nodes share the DeviceNode
+       layout for dn_Type/dn_Task/dn_Name, so remember a matching volume
+       (WB3.1) in the same pass. */
     for (dn = (struct DeviceNode *)BADDR(di->di_DevInfo); dn;
          dn = (struct DeviceNode *)BADDR(dn->dn_Next)) {
-        if (dn->dn_Type == DLT_DEVICE && bstr_eq(dn->dn_Name, name)) {
+        if (!bstr_eq(dn->dn_Name, name))
+            continue;
+        if (dn->dn_Type == DLT_DEVICE) {
             ok = copy_devinfo(dn, out);
             break;
+        }
+        if (dn->dn_Type == DLT_VOLUME && dn->dn_Task && !voltask)
+            voltask = dn->dn_Task;
+    }
+
+    /* Volume name: find the device whose handler serves that volume */
+    if (!ok && voltask) {
+        for (dn = (struct DeviceNode *)BADDR(di->di_DevInfo); dn;
+             dn = (struct DeviceNode *)BADDR(dn->dn_Next)) {
+            if (dn->dn_Type == DLT_DEVICE && (void *)dn->dn_Task == voltask) {
+                ok = copy_devinfo(dn, out);
+                out->byvolume = 1;
+                break;
+            }
         }
     }
     Permit();
@@ -356,7 +384,7 @@ static int process(struct item *it, int dolist, int test, int *changed)
     int n = 0, i, err, rc = RETURN_OK, match = -1;
 
     if (!find_dosdev(it->name, &di)) {
-        printf("RDBBootPri: %s: is not a mounted disk partition\n", it->name);
+        printf("RDBBootPri: %s: is not a mounted partition or volume\n", it->name);
         return RETURN_ERROR;
     }
     if (!open_dev(&ad, &di)) {
@@ -395,7 +423,7 @@ static int process(struct item *it, int dolist, int test, int *changed)
             rc = RETURN_ERROR;
             goto done;
         }
-        if (stricmp_(parts[match].name, it->name) != 0)
+        if (!di.byvolume && stricmp_(parts[match].name, it->name) != 0)
             INFO(("RDBBootPri: note: %s is called %s in the RDB\n", it->name, parts[match].name));
         if (!(parts[match].flags & RDB_PBF_BOOTABLE))
             printf("RDBBootPri: warning: %s is not marked bootable, priority has no effect\n", it->name);
@@ -486,8 +514,12 @@ static void usage(void)
 {
     printf("%s\n", version + 6);
     printf("Usage: RDBBootPri <drive>=<pri> [<drive>=<pri> ...] [LIST] [TEST] [REBOOT] [QUIET]\n"
+           "       RDBBootPri <drive>@<exec> [<drive>@<exec> ...] [TEST] [REBOOT] [QUIET]\n"
            "       RDBBootPri <drive> LIST\n\n"
-           "  e.g. RDBBootPri DH1=2 DH0=0 REBOOT\n\n"
+           "  e.g. RDBBootPri DH1=2 DH0=0 REBOOT\n"
+           "       RDBBootPri WB1.3@34 WB3.0@39 WB3.1@40 REBOOT\n"
+           "       (boots the one with the highest exec version the ROM has)\n\n"
+           "  <drive> device (DH0) or volume name (WB3.1)\n"
            "  <pri>   -128..127, highest bootable partition boots first\n"
            "          (floppies boot at 5, so keep hard disks below 5)\n"
            "  LIST    show partitions on the named drive(s)\n"
@@ -519,6 +551,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *eq = strchr(a, '=');
+        const char *at = strchr(a, '@');
 
         if (!strcmp(a, "?") || !stricmp_(a, "HELP"))  { usage(); return RETURN_OK; }
         else if (!stricmp_(a, "LIST"))                  dolist = 1;
@@ -532,7 +565,24 @@ int main(int argc, char **argv)
                 printf("RDBBootPri: too many arguments\n");
                 return RETURN_ERROR;
             }
-            if (eq) {
+            items[nitems].kick = 0;
+            if (at && !eq) {
+                /* WB3.1@40: candidate for "pick by Kickstart version" */
+                if (at == a || at[1] == 0) {
+                    printf("RDBBootPri: bad argument '%s'\n", a);
+                    return RETURN_ERROR;
+                }
+                v = strtol(at + 1, &end, 10);
+                if (*end != 0 || v < 30 || v > 255) {
+                    printf("RDBBootPri: exec version in '%s' must be 30..255\n", a);
+                    return RETURN_ERROR;
+                }
+                copy_name(items[nitems].name, a, (size_t)(at - a));
+                items[nitems].kick = (int)v;
+                items[nitems].pri = 0;
+                items[nitems].set = 1;
+                nset++;
+            } else if (eq) {
                 if (eq == a || eq[1] == 0) {
                     printf("RDBBootPri: bad argument '%s'\n", a);
                     return RETURN_ERROR;
@@ -560,6 +610,26 @@ int main(int argc, char **argv)
     }
 
     if (nitems == 0) { usage(); return RETURN_ERROR; }
+
+    /* Pick by Kickstart version: of the NAME@VER partitions, the one with
+       the highest VER not above the running exec version gets priority 1,
+       the others 0. */
+    {
+        int best = -1, exec = exec_version();
+        for (i = 0; i < nitems; i++)
+            if (items[i].kick && items[i].kick <= exec &&
+                (best < 0 || items[i].kick > items[best].kick))
+                best = i;
+        for (i = 0; i < nitems; i++)
+            if (items[i].kick && best < 0) {
+                printf("RDBBootPri: no partition is listed for exec V%d (Kickstart too old)\n", exec);
+                return RETURN_ERROR;
+            }
+        if (best >= 0) {
+            items[best].pri = 1;
+            INFO(("Kickstart exec V%d: %s should boot\n", exec, items[best].name));
+        }
+    }
     if (nset == 0 && !dolist) dolist = 1;     /* "RDBBootPri DH0" just lists */
 
     /* Set all priorities first; LIST once per item afterwards so it

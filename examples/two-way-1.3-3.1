@@ -1,0 +1,23 @@
+; RDBBootPri example: switch between Workbench 1.3 and 3.1 by Kickstart ROM
+;
+; Put this same block at the very top of S:Startup-Sequence on BOTH
+; partitions. Adjust the device names (here DH1 = WB3.1, DH2 = WB1.3);
+; "RDBBootPri DH1 LIST" shows them. Works with v1.2+ (device names).
+;
+; The WB3.1 partition also needs these from a Workbench 1.3 disk's C:
+;   IF, ELSE, ENDIF, FailAt   - the 3.x shell has these built in, so they
+;                               are only used when a 1.3 ROM boots WB3.1
+;   Version, renamed Version13 - also needed on WB1.3
+;
+; Under a 1.3 ROM, WB3.1 must be plain FFS (DOS\1) or 1.3 can't read it.
+
+FailAt 21
+C:Version13 >NIL: exec.library 40
+IF WARN
+   ; exec older than V40: Kickstart 1.3, so WB1.3 should boot
+   C:RDBBootPri DH2=1 DH1=0 QUIET REBOOT
+ELSE
+   ; exec V40 or later: Kickstart 3.1, so WB3.1 should boot
+   C:RDBBootPri DH1=1 DH2=0 QUIET REBOOT
+ENDIF
+FailAt 10
